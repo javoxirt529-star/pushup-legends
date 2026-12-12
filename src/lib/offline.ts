@@ -49,6 +49,7 @@ export async function queueRep(rep: Omit<QueuedRep, 'id' | 'ts'>): Promise<void>
       tx.onerror = () => reject(tx.error);
     });
   } catch {
+    // fall back to localStorage if IndexedDB unavailable
     const arr = readLocal();
     arr.push({ ...rep, id: crypto.randomUUID(), ts: new Date().toISOString() });
     writeLocal(arr);
@@ -89,6 +90,7 @@ export async function pendingCount(): Promise<number> {
   return all.length;
 }
 
+// ---------- localStorage fallback ----------
 const LS_KEY = 'pl_pending_reps';
 function readLocal(): QueuedRep[] {
   try {
@@ -105,6 +107,7 @@ function writeLocal(arr: QueuedRep[]): void {
   }
 }
 
+// ---------- connectivity ----------
 export function isOnline(): boolean {
   return typeof navigator !== 'undefined' ? navigator.onLine : true;
 }
@@ -120,6 +123,7 @@ export function onConnectivityChange(cb: (online: boolean) => void): () => void 
   };
 }
 
+// ---------- record rep (online or queue) ----------
 export interface RepResult {
   xp: number;
   pushups: number;
@@ -134,6 +138,7 @@ export interface RepResult {
   streak: number;
   bonus_xp: number;
   offline: boolean;
+  time_expired: boolean;
   error?: string;
 }
 
@@ -150,7 +155,8 @@ const OFFLINE_PLACEHOLDER: RepResult = {
   session_reps: 0,
   streak: 0,
   bonus_xp: 0,
-  offline: true
+  offline: true,
+  time_expired: false
 };
 
 export async function recordRep(opts: { bossId?: number | null; sessionId?: string | null } = {}): Promise<RepResult> {
@@ -185,7 +191,8 @@ export async function recordRep(opts: { bossId?: number | null; sessionId?: stri
       session_reps: Number(d.session_reps ?? 0),
       streak: Number(d.streak ?? 0),
       bonus_xp: Number(d.bonus_xp ?? 0),
-      offline: false
+      offline: false,
+      time_expired: Boolean(d.time_expired)
     };
   } catch {
     await queueRep({ reps: 1, boss_id: bossId, session_id: sessionId });
@@ -193,6 +200,7 @@ export async function recordRep(opts: { bossId?: number | null; sessionId?: stri
   }
 }
 
+// ---------- sync pending batch ----------
 export interface SyncResult {
   accepted: number;
   rejected: number;

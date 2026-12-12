@@ -385,9 +385,9 @@ begin
     v_streak := 1;
   elsif v_profile.last_active_date = v_today - 1 then
     v_streak := v_profile.streak + 1;
-   else
+  else
     v_streak := greatest(v_profile.streak, 1);
-  end if;
+  end if
 
   update public.profiles set
     xp = v_new_xp,

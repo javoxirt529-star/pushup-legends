@@ -57,6 +57,7 @@ export function Duels({ profile }: Props) {
     if (data) setState(data as DuelState);
   }
 
+  // subscribe to realtime + presence
   useEffect(() => {
     if (!duelId) return;
     fetchState(duelId);
@@ -97,6 +98,7 @@ export function Duels({ profile }: Props) {
     };
   }, [duelId, profile.id, profile.username]);
 
+  // countdown -> start
   useEffect(() => {
     if (countdown === null) return;
     if (countdown === 0) {

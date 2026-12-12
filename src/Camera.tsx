@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PoseLandmarker, FilesetResolver, type NormalizedLandmark } from '@mediapipe/tasks-vision';
 
+// ---------- tuning constants ----------
 const MIN_VIS = 0.3;
 const DOWN_ANGLE = 100;
 const UP_ANGLE = 150;
@@ -8,21 +9,22 @@ const STRAIGHT_ANGLE = 150;
 const MAX_BODY_TILT = 35;
 const MIN_SHOULDER_DROP = 0.04;
 const MIN_REP_MS = 600;
-const FRAME_GAP_MS = 66;
+const FRAME_GAP_MS = 66; // ~15 FPS
 const SMOOTH_FRAMES = 4;
 
-const LS = 11;
-const RS = 12;
-const LE = 13;
-const RE = 14;
-const LW = 15;
-const RW = 16;
-const LH = 23;
-const RH = 24;
-const LK = 25;
-const RK = 26;
-const LA = 27;
-const RA = 28;
+// MediaPipe pose landmark indices
+const LS = 11; // left shoulder
+const RS = 12; // right shoulder
+const LE = 13; // left elbow
+const RE = 14; // right elbow
+const LW = 15; // left wrist
+const RW = 16; // right wrist
+const LH = 23; // left hip
+const RH = 24; // right hip
+const LK = 25; // left knee
+const RK = 26; // right knee
+const LA = 27; // left ankle
+const RA = 28; // right ankle
 
 const SKELETON: [number, number][] = [
   [LS, RS], [LS, LE], [LE, LW], [RS, RE], [RE, RW],
@@ -42,12 +44,14 @@ export function Camera({ onPushup }: CameraProps) {
   const rafRef = useRef<number>(0);
   const lastDetectRef = useRef<number>(0);
 
+  // state machine refs (avoid re-renders)
   const phaseRef = useRef<'up' | 'down'>('up');
   const upShoulderYRef = useRef<number | null>(null);
   const lastRepRef = useRef<number>(0);
   const angleBufRef = useRef<number[]>([]);
   const usingLeftRef = useRef<boolean>(true);
 
+  // callback ref (never stale)
   const onPushupRef = useRef(onPushup);
   useEffect(() => {
     onPushupRef.current = onPushup;
@@ -68,6 +72,7 @@ export function Camera({ onPushup }: CameraProps) {
     facingRef.current = facing;
   }, [facing]);
 
+  // ---------- init landmarker ----------
   useEffect(() => {
     let cancelled = false;
     async function initLandmarker() {
@@ -99,6 +104,7 @@ export function Camera({ onPushup }: CameraProps) {
     };
   }, []);
 
+  // ---------- camera stream ----------
   useEffect(() => {
     let active = true;
     async function startCamera() {
@@ -154,6 +160,7 @@ export function Camera({ onPushup }: CameraProps) {
     };
   }, [facing]);
 
+  // ---------- detection loop ----------
   useEffect(() => {
     const loop = () => {
       rafRef.current = requestAnimationFrame(loop);
@@ -182,6 +189,7 @@ export function Camera({ onPushup }: CameraProps) {
     return () => cancelAnimationFrame(rafRef.current);
   }, []);
 
+  // ---------- cleanup landmarker ----------
   useEffect(() => {
     return () => {
       try {
@@ -193,6 +201,7 @@ export function Camera({ onPushup }: CameraProps) {
     };
   }, []);
 
+  // ---------- geometry helpers ----------
   function angleAt(a: NormalizedLandmark, b: NormalizedLandmark, c: NormalizedLandmark): number {
     const abx = a.x - b.x;
     const aby = a.y - b.y;
@@ -214,7 +223,9 @@ export function Camera({ onPushup }: CameraProps) {
     return Math.atan2(Math.abs(dy), Math.abs(dx)) * (180 / Math.PI);
   }
 
+  // ---------- pose processing ----------
   function processPose(pose: NormalizedLandmark[], now: number) {
+    // choose arm with better visibility
     const leftVis = (vis(pose, LS) + vis(pose, LE) + vis(pose, LW)) / 3;
     const rightVis = (vis(pose, RS) + vis(pose, RE) + vis(pose, RW)) / 3;
     if (leftVis < MIN_VIS && rightVis < MIN_VIS) {
@@ -242,6 +253,7 @@ export function Camera({ onPushup }: CameraProps) {
     const ankle = pose[useLeft ? LA : RA];
     const knee = pose[useLeft ? LK : RK];
 
+    // smooth elbow angle over SMOOTH_FRAMES frames
     const raw = angleAt(sh, el, wr);
     const buf = angleBufRef.current;
     buf.push(raw);
@@ -257,6 +269,7 @@ export function Camera({ onPushup }: CameraProps) {
       return;
     }
 
+    // shoulder-hip-ankle straightness
     let straight = true;
     if (ankle && knee && (ankle.visibility ?? 0) >= MIN_VIS) {
       const straightAngle = angleAt(sh, hip, ankle);
@@ -265,9 +278,11 @@ export function Camera({ onPushup }: CameraProps) {
 
     const shoulderY = sh.y;
 
+    // down phase detection
     if (phaseRef.current === 'up' && angle < DOWN_ANGLE) {
       const upY = upShoulderYRef.current;
       if (upY === null) {
+        // not enough up baseline yet; record current as baseline
         upShoulderYRef.current = shoulderY;
       }
       const drop = shoulderY - (upShoulderYRef.current ?? shoulderY);
@@ -280,6 +295,7 @@ export function Camera({ onPushup }: CameraProps) {
       return;
     }
 
+    // up phase -> count rep
     if (phaseRef.current === 'down' && angle > UP_ANGLE) {
       const sinceRep = now - lastRepRef.current;
       if (!straight) {
@@ -292,6 +308,7 @@ export function Camera({ onPushup }: CameraProps) {
         upShoulderYRef.current = shoulderY;
         return;
       }
+      // count!
       phaseRef.current = 'up';
       upShoulderYRef.current = shoulderY;
       lastRepRef.current = now;
@@ -307,6 +324,7 @@ export function Camera({ onPushup }: CameraProps) {
     }
   }
 
+  // ---------- drawing ----------
   function drawSkeleton(canvas: HTMLCanvasElement, video: HTMLVideoElement, pose: NormalizedLandmark[] | undefined) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -342,6 +360,7 @@ export function Camera({ onPushup }: CameraProps) {
     }
   }
 
+  // ---------- sound ----------
   function playBeep() {
     if (!soundOnRef.current) return;
     try {

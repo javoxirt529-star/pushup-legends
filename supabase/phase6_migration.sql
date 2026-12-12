@@ -4,6 +4,7 @@
 -- 2) Add get_duel_state() for usernames + live state
 -- ============================================================
 
+-- 1) update duel_players select policy
 drop policy if exists "dp_select_part" on public.duel_players;
 create policy "dp_select_part" on public.duel_players
   for select to authenticated using (
@@ -13,6 +14,7 @@ create policy "dp_select_part" on public.duel_players
     )
   );
 
+-- 2) get_duel_state - returns duel + players (with usernames) for participants
 create or replace function public.get_duel_state(p_duel_id uuid)
 returns jsonb
 language plpgsql

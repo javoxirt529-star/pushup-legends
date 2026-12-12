@@ -10,7 +10,7 @@ import { InstallPrompt } from './components/InstallPrompt';
 import { Home } from './pages/Home';
 import { Battles } from './pages/Battles';
 import { Ranking } from './pages/Ranking';
-import { Profile as ProfilePage } from './pages/Profile';
+import { Profile } from './pages/Profile';
 import { Missions } from './pages/Missions';
 import { Achievements } from './pages/Achievements';
 import { Duels } from './pages/Duels';
@@ -69,6 +69,7 @@ export function App() {
     return () => data.subscription.unsubscribe();
   }, [loadProfile]);
 
+  // sync pending reps when connection returns
   useEffect(() => {
     const off = onConnectivityChange((online) => {
       if (online && session) {
@@ -108,7 +109,7 @@ export function App() {
           {page === 'battles' && <Battles profile={profile} refresh={refresh} />}
           {page === 'ranking' && <Ranking profile={profile} />}
           {page === 'duels' && <Duels profile={profile} />}
-          {page === 'profile' && <ProfilePage profile={profile} refresh={refresh} onLogout={handleLogout} />}
+          {page === 'profile' && <Profile profile={profile} refresh={refresh} onLogout={handleLogout} />}
           {page === 'missions' && <Missions profile={profile} />}
           {page === 'achievements' && <Achievements profile={profile} />}
           {page === 'admin' && profile.is_admin && <Admin profile={profile} />}
@@ -146,4 +147,3 @@ function BannedScreen({ onLogout }: { onLogout: () => void }) {
     </div>
   );
 }
-export default App;

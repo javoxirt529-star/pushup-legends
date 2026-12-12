@@ -59,10 +59,12 @@ export function Admin({ profile }: Props) {
       loadUsers();
     }, 300);
     return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
 
   useEffect(() => {
     loadUsers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page]);
 
   async function refreshAll() {
