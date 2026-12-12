@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PoseLandmarker, FilesetResolver, type NormalizedLandmark } from '@mediapipe/tasks-vision';
+import { fetchEquippedSkin, DEFAULT_SKIN, type SkinConfig } from './lib/shop';
 
 // ---------- tuning constants ----------
 const MIN_VIS = 0.3;
@@ -50,6 +51,7 @@ export function Camera({ onPushup }: CameraProps) {
   const lastRepRef = useRef<number>(0);
   const angleBufRef = useRef<number[]>([]);
   const usingLeftRef = useRef<boolean>(true);
+  const skinConfigRef = useRef<SkinConfig>(DEFAULT_SKIN);
 
   // callback ref (never stale)
   const onPushupRef = useRef(onPushup);
@@ -71,6 +73,21 @@ export function Camera({ onPushup }: CameraProps) {
   useEffect(() => {
     facingRef.current = facing;
   }, [facing]);
+
+  // ---------- load equipped skeleton skin ----------
+  useEffect(() => {
+    let active = true;
+    fetchEquippedSkin()
+      .then((cfg) => {
+        if (active && cfg) skinConfigRef.current = cfg;
+      })
+      .catch(() => {
+        // keep default
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // ---------- init landmarker ----------
   useEffect(() => {
@@ -334,11 +351,21 @@ export function Camera({ onPushup }: CameraProps) {
     if (canvas.height !== h) canvas.height = h;
     ctx.clearRect(0, 0, w, h);
     if (!pose) return;
-    ctx.strokeStyle = 'rgba(255, 138, 43, 0.9)';
-    ctx.lineWidth = 4;
+    const skin = skinConfigRef.current;
+    const t = performance.now();
+    let strokeStyle: string | CanvasGradient = skin.stroke;
+    if (skin.gradient && skin.gradient.length >= 2) {
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      skin.gradient.forEach((c, i) => {
+        g.addColorStop(i / (skin.gradient!.length - 1), c);
+      });
+      strokeStyle = g;
+    }
+    ctx.strokeStyle = strokeStyle;
+    ctx.lineWidth = skin.strokeWidth;
     ctx.lineCap = 'round';
-    ctx.shadowColor = 'rgba(255, 138, 43, 0.7)';
-    ctx.shadowBlur = 8;
+    ctx.shadowColor = skin.glowColor;
+    ctx.shadowBlur = skin.animation === 'pulse' ? skin.glow + Math.sin(t / 300) * 3 : skin.glow;
     for (const [a, b] of SKELETON) {
       const la = pose[a];
       const lb = pose[b];
@@ -349,13 +376,13 @@ export function Camera({ onPushup }: CameraProps) {
       ctx.lineTo(lb.x * w, lb.y * h);
       ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(255, 180, 107, 0.95)';
-    ctx.shadowBlur = 10;
+    ctx.fillStyle = skin.jointColor;
+    ctx.shadowBlur = skin.glow + 2;
     for (const idx of [LS, RS, LE, RE, LW, RW, LH, RH]) {
       const p = pose[idx];
       if (!p || (p.visibility ?? 0) < MIN_VIS) continue;
       ctx.beginPath();
-      ctx.arc(p.x * w, p.y * h, 5, 0, Math.PI * 2);
+      ctx.arc(p.x * w, p.y * h, skin.jointRadius, 0, Math.PI * 2);
       ctx.fill();
     }
   }

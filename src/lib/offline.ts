@@ -139,6 +139,7 @@ export interface RepResult {
   bonus_xp: number;
   offline: boolean;
   time_expired: boolean;
+  currency: number;
   error?: string;
 }
 
@@ -156,7 +157,8 @@ const OFFLINE_PLACEHOLDER: RepResult = {
   streak: 0,
   bonus_xp: 0,
   offline: true,
-  time_expired: false
+  time_expired: false,
+  currency: 0
 };
 
 export async function recordRep(opts: { bossId?: number | null; sessionId?: string | null } = {}): Promise<RepResult> {
@@ -192,7 +194,8 @@ export async function recordRep(opts: { bossId?: number | null; sessionId?: stri
       streak: Number(d.streak ?? 0),
       bonus_xp: Number(d.bonus_xp ?? 0),
       offline: false,
-      time_expired: Boolean(d.time_expired)
+      time_expired: Boolean(d.time_expired),
+      currency: Number(d.currency ?? 0)
     };
   } catch {
     await queueRep({ reps: 1, boss_id: bossId, session_id: sessionId });

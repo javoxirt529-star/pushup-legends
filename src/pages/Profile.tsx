@@ -5,14 +5,17 @@ import { getLevelInfo, getRank } from '../levels';
 import { fetchUserAchievements } from '../lib/data';
 import { ACHIEVEMENTS } from '../achievements';
 import { useToast } from '../components/Toast';
+import { CurrencyIcon } from '../components/CurrencyIcon';
+import { fetchLedger, REASON_LABELS, type Wallet, type LedgerEntry } from '../lib/wallet';
 
 interface Props {
   profile: Profile;
   refresh: () => Promise<void>;
   onLogout: () => void;
+  wallet: Wallet | null;
 }
 
-export function Profile({ profile, refresh, onLogout }: Props) {
+export function Profile({ profile, refresh, onLogout, wallet }: Props) {
   const toast = useToast();
   const info = getLevelInfo(profile.xp);
   const rank = getRank(info.level);
@@ -20,10 +23,12 @@ export function Profile({ profile, refresh, onLogout }: Props) {
   const [username, setUsername] = useState(profile.username);
   const [saving, setSaving] = useState(false);
   const [achIds, setAchIds] = useState<string[]>([]);
+  const [ledger, setLedger] = useState<LedgerEntry[]>([]);
 
   useEffect(() => {
     fetchUserAchievements().then(setAchIds);
-  }, [profile]);
+    fetchLedger(profile.id, 15).then(setLedger);
+  }, [profile, wallet]);
 
   async function handleSave() {
     const fn = fullName.trim();
@@ -66,6 +71,36 @@ export function Profile({ profile, refresh, onLogout }: Props) {
         <div className="card stat"><div className="label">Push-up</div><div className="value">{profile.pushups.toLocaleString()}</div></div>
         <div className="card stat"><div className="label">Boss g'alabalari</div><div className="value">{profile.completed.length}</div></div>
         <div className="card stat"><div className="label">Eng yaxshi seriya</div><div className="value">{profile.best_streak}</div></div>
+      </div>
+
+      <div className="card mb-18">
+        <div className="card-title"><span>💎</span> YADRO hamyoni</div>
+        <div className="row between center">
+          <div className="row center" style={{ gap: 10 }}>
+            <CurrencyIcon size={32} />
+            <div>
+              <div className="value" style={{ fontSize: 28, color: 'var(--orange-soft)' }}>{wallet?.balance ?? 0}</div>
+              <div className="tiny text-dim">Jami topilgan: {wallet?.total_earned ?? 0}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="card mb-18">
+        <div className="card-title"><span>📜</span> Oxirgi harakatlar</div>
+        {ledger.length === 0 ? (
+          <div className="text-dim small">Hozircha harakatlar yo'q.</div>
+        ) : (
+          <div className="col">
+            {ledger.map((l) => (
+              <div key={l.id} className="ledger-row">
+                <span className={`delta ${l.delta >= 0 ? 'pos' : 'neg'}`}>{l.delta >= 0 ? '+' : ''}{l.delta}</span>
+                <span className="reason">{REASON_LABELS[l.reason] ?? l.reason}</span>
+                <span className="time">{new Date(l.created_at).toLocaleDateString('uz')}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="card mb-18">

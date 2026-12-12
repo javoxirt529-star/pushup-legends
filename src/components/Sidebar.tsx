@@ -1,9 +1,12 @@
 import type { Page } from '../App';
+import type { Wallet } from '../lib/wallet';
+import { CurrencyIcon } from './CurrencyIcon';
 
 interface Props {
   page: Page;
   onNavigate: (p: Page) => void;
   isAdmin: boolean;
+  wallet: Wallet | null;
 }
 
 const ITEMS: { id: Page; label: string; icon: string }[] = [
@@ -11,10 +14,11 @@ const ITEMS: { id: Page; label: string; icon: string }[] = [
   { id: 'battles', label: 'Janglar', icon: '⚔️' },
   { id: 'ranking', label: 'Reyting', icon: '📊' },
   { id: 'duels', label: 'Duellar', icon: '🤝' },
+  { id: 'shop', label: "Do'kon", icon: '🛒' },
   { id: 'profile', label: 'Profil', icon: '👤' }
 ];
 
-export function Sidebar({ page, onNavigate, isAdmin }: Props) {
+export function Sidebar({ page, onNavigate, isAdmin, wallet }: Props) {
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -22,6 +26,13 @@ export function Sidebar({ page, onNavigate, isAdmin }: Props) {
         <div className="brand-text">
           <span className="title">PUSHUP LEGENDS</span>
           <span className="slogan">O'ZINGNI YENG</span>
+        </div>
+      </div>
+      <div className="sidebar-wallet">
+        <CurrencyIcon size={26} />
+        <div>
+          <div className="amount">{wallet?.balance ?? 0}</div>
+          <div className="label">YADRO</div>
         </div>
       </div>
       {ITEMS.map((it) => (

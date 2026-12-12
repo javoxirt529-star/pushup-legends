@@ -20,15 +20,10 @@ type Phase = 'loading' | 'fighting' | 'won' | 'lost';
 interface Props {
   profile: Profile;
   refresh: () => Promise<void>;
+  onCurrencyGain: (n: number) => void;
 }
 
-interface SessionData {
-  session_id: string;
-  deadline: string;
-  time_limit: number;
-}
-
-export function Battles({ profile, refresh }: Props) {
+export function Battles({ profile, refresh, onCurrencyGain }: Props) {
   const info = getLevelInfo(profile.xp);
   const [selected, setSelected] = useState<Boss | null>(null);
   const [filter, setFilter] = useState<Difficulty | 'all'>('all');
@@ -39,6 +34,7 @@ export function Battles({ profile, refresh }: Props) {
         boss={selected}
         profile={profile}
         refresh={refresh}
+        onCurrencyGain={onCurrencyGain}
         onBack={() => setSelected(null)}
       />
     );
@@ -94,16 +90,15 @@ interface ArenaProps {
   boss: Boss;
   profile: Profile;
   refresh: () => Promise<void>;
+  onCurrencyGain: (n: number) => void;
   onBack: () => void;
 }
 
-function Arena({ boss, profile, refresh, onBack }: ArenaProps) {
+function Arena({ boss, profile, refresh, onCurrencyGain, onBack }: ArenaProps) {
   const toast = useToast();
   const diff = getDifficulty(boss.difficulty);
-
-  // MUHIM: mashq rejimi faqat jang boshida aniqlanadi. G'alabadan keyin
-  // profil yangilansa ham o'zgarmaydi (aks holda g'alaba ekrani yo'qolib ketardi).
-  const [isPractice, setIsPractice] = useState(() => profile.completed.includes(boss.id));
+  const alreadyCompleted = profile.completed.includes(boss.id);
+  const isPractice = alreadyCompleted;
 
   const [phase, setPhase] = useState<Phase>('loading');
   const [sessionReps, setSessionReps] = useState(0);
@@ -113,15 +108,7 @@ function Arena({ boss, profile, refresh, onBack }: ArenaProps) {
   const [timeLeft, setTimeLeft] = useState(boss.timeLimit);
   const refreshingRef = useRef(false);
 
-  function applySession(d: SessionData, remaining?: number) {
-    setSessionId(d.session_id);
-    setDeadline(Date.parse(d.deadline));
-    setTimeLimit(d.time_limit);
-    setTimeLeft(remaining ?? d.time_limit);
-    setPhase('fighting');
-  }
-
-  // sessiyani boshlash (haqiqiy jang) yoki mashq rejimi
+  // init session (real battle only; practice skips timer)
   useEffect(() => {
     if (isPractice) {
       setPhase('fighting');
@@ -134,8 +121,12 @@ function Arena({ boss, profile, refresh, onBack }: ArenaProps) {
         const { data: ex } = await supabase.rpc('get_boss_session', { p_boss_id: boss.id });
         if (cancelled) return;
         if (ex) {
-          const e = ex as SessionData & { remaining: number };
-          applySession(e, e.remaining);
+          const e = ex as { session_id: string; deadline: string; time_limit: number; remaining: number };
+          setSessionId(e.session_id);
+          setDeadline(Date.parse(e.deadline));
+          setTimeLimit(e.time_limit);
+          setTimeLeft(e.remaining);
+          setPhase('fighting');
           return;
         }
         const { data, error } = await supabase.rpc('start_boss_session', { p_boss_id: boss.id });
@@ -144,7 +135,12 @@ function Arena({ boss, profile, refresh, onBack }: ArenaProps) {
           toast('Jang boshlanmadi', 'error');
           return;
         }
-        applySession(data as SessionData);
+        const d = data as { session_id: string; deadline: string; time_limit: number };
+        setSessionId(d.session_id);
+        setDeadline(Date.parse(d.deadline));
+        setTimeLimit(d.time_limit);
+        setTimeLeft(d.time_limit);
+        setPhase('fighting');
       } catch {
         if (!cancelled) toast('Jang boshlanmadi', 'error');
       }
@@ -153,10 +149,9 @@ function Arena({ boss, profile, refresh, onBack }: ArenaProps) {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [boss.id]);
+  }, [boss, isPractice]);
 
-  // taymer
+  // timer countdown
   useEffect(() => {
     if (!deadline || phase !== 'fighting' || isPractice) return;
     const tick = () => {
@@ -196,6 +191,10 @@ function Arena({ boss, profile, refresh, onBack }: ArenaProps) {
       toast(`G'ALABA! ${boss.name} mag'lub etildi!`, 'success', '🏆');
       toast(`+${res.boss_xp} XP`, 'success', '⚡');
     }
+    if (res.currency > 0) {
+      onCurrencyGain(res.currency);
+      toast(`+${res.currency} YADRO`, 'success', '💎');
+    }
     if (res.leveled_up) {
       toast(`YANGI DARAJA! ${res.old_level} → ${res.level}`, 'levelup', '⭐');
     }
@@ -212,37 +211,31 @@ function Arena({ boss, profile, refresh, onBack }: ArenaProps) {
     }
   }
 
-  async function retry() {
+  function retry() {
     setSessionReps(0);
-
-    // g'alabadan keyin: boss allaqachon yutilgan, faqat mashq rejimi
-    if (phase === 'won' || isPractice) {
-      setIsPractice(true);
-      setDeadline(null);
+    setPhase('loading');
+    setDeadline(null);
+    if (isPractice) {
       setPhase('fighting');
       return;
     }
-
-    // vaqt tugagan: yangi sessiya
-    setPhase('loading');
-    setDeadline(null);
-    try {
-      const { data, error } = await supabase.rpc('start_boss_session', { p_boss_id: boss.id });
-      if (error || !data) {
-        toast('Jang boshlanmadi, qayta urinib ko\'ring', 'error');
-        setPhase('lost');
+    supabase.rpc('start_boss_session', { p_boss_id: boss.id }).then(({ data }) => {
+      if (!data) {
+        setPhase('fighting');
         return;
       }
-      applySession(data as SessionData);
-    } catch {
-      toast('Jang boshlanmadi, qayta urinib ko\'ring', 'error');
-      setPhase('lost');
-    }
+      const d = data as { session_id: string; deadline: string; time_limit: number };
+      setSessionId(d.session_id);
+      setDeadline(Date.parse(d.deadline));
+      setTimeLimit(d.time_limit);
+      setTimeLeft(d.time_limit);
+      setPhase('fighting');
+    });
   }
 
   const hpLeft = Math.max(0, boss.hp - sessionReps);
   const hpPct = Math.min(100, (sessionReps / boss.hp) * 100);
-  const timePct = timeLimit > 0 ? Math.min(100, (timeLeft / timeLimit) * 100) : 0;
+  const timePct = Math.min(100, (timeLeft / timeLimit) * 100);
   const warn = timeLeft <= 10 && phase === 'fighting' && !isPractice;
   const mm = Math.floor(timeLeft / 60);
   const ss = String(timeLeft % 60).padStart(2, '0');
@@ -275,7 +268,7 @@ function Arena({ boss, profile, refresh, onBack }: ArenaProps) {
         <div className="card mb-18">
           <div className="row between center mb-12">
             <span className="text-dim small">Vaqt</span>
-            <span className="tiny text-dim">{mm}:{ss} / {Math.floor(timeLimit / 60)}:{String(timeLimit % 60).padStart(2, '0')}</span>
+            <span className="tiny text-dim">{mm}:{ss} / {Math.floor(timeLimit/60)}:{String(timeLimit%60).padStart(2,'0')}</span>
           </div>
           <div className={`timer-display ${warn ? 'warn' : ''}`}>{mm}:{ss}</div>
           <div className="timer-bar mt-12">
@@ -307,6 +300,7 @@ function Arena({ boss, profile, refresh, onBack }: ArenaProps) {
               emoji={phase === 'won' ? '🏆' : '⏰'}
               title={phase === 'won' ? 'Jang yakunlandi' : 'Vaqt tugadi'}
               sub={phase === 'won' ? 'Bonus XP oldingiz!' : 'Qayta urinish qiling!'}
+              action={<button className="btn btn-primary mt-12" onClick={retry}>QAYTA URINISH 🔄</button>}
             />
           )}
         </div>
@@ -319,9 +313,7 @@ function Arena({ boss, profile, refresh, onBack }: ArenaProps) {
 
       {(phase === 'won' || phase === 'lost') && (
         <div className="row mt-18">
-          <button className="btn btn-primary flex-1" onClick={retry}>
-            {phase === 'won' ? 'MASHQ QILISH 💪' : 'QAYTA URINISH 🔄'}
-          </button>
+          <button className="btn btn-primary flex-1" onClick={retry}>QAYTA URINISH 🔄</button>
           <button className="btn btn-ghost flex-1" onClick={onBack}>Bosslarga qaytish</button>
         </div>
       )}

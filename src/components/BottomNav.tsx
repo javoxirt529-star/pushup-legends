@@ -10,6 +10,7 @@ const ITEMS: { id: Page; label: string; icon: string }[] = [
   { id: 'battles', label: 'Jang', icon: '⚔️' },
   { id: 'ranking', label: 'Reyting', icon: '📊' },
   { id: 'duels', label: 'Duel', icon: '🤝' },
+  { id: 'shop', label: "Do'kon", icon: '🛒' },
   { id: 'profile', label: 'Profil', icon: '👤' }
 ];
 

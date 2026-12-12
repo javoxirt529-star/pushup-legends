@@ -159,7 +159,7 @@ input, select, textarea { font-family: inherit; }
   z-index: 50;
 }
 .bottom-nav-inner {
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, 1fr);
   height: var(--bottomnav-h);
 }
 .bn-item {
@@ -717,5 +717,109 @@ input, select, textarea { font-family: inherit; }
   flex: 1;
   height: 1px;
   background: var(--border);
+}
+
+/* ============================================================
+   CURRENCY: YADRO crystal icon + wallet badge
+   ============================================================ */
+.currency-icon {
+  display: inline-block;
+  vertical-align: middle;
+  filter: drop-shadow(0 0 4px var(--orange-glow));
+  animation: crystalShimmer 2.4s ease-in-out infinite;
+}
+@keyframes crystalShimmer {
+  0%, 100% { filter: drop-shadow(0 0 3px var(--orange-glow)); }
+  50% { filter: drop-shadow(0 0 8px var(--orange-glow)) brightness(1.15); }
+}
+
+.wallet-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(255,138,43,0.14), rgba(255,90,31,0.06));
+  border: 1px solid var(--border-strong);
+  font-weight: 800;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.wallet-badge .amount { color: var(--orange-soft); }
+.wallet-badge .label { font-size: 10px; color: var(--text-dim); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+
+.sidebar-wallet {
+  margin: 8px 0 16px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, rgba(255,138,43,0.12), rgba(255,90,31,0.04));
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sidebar-wallet .amount { font-weight: 800; font-size: 18px; color: var(--orange-soft); font-variant-numeric: tabular-nums; }
+.sidebar-wallet .label { font-size: 10px; color: var(--text-dim); font-weight: 700; text-transform: uppercase; }
+
+.mobile-wallet-bar {
+  display: none;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding: 10px 14px;
+  margin: -16px -14px 16px;
+  background: rgba(15, 12, 10, 0.92);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+  justify-content: flex-end;
+}
+
+.currency-gain {
+  position: fixed;
+  top: 30%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 22px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(255,138,43,0.95), rgba(255,90,31,0.95));
+  color: #1a0f06;
+  font-weight: 900;
+  font-size: 20px;
+  box-shadow: 0 8px 28px var(--orange-glow);
+  animation: gainPop 1.6s ease forwards;
+  pointer-events: none;
+}
+@keyframes gainPop {
+  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.7); }
+  20% { opacity: 1; transform: translate(-50%, 0) scale(1.1); }
+  35% { transform: translate(-50%, 0) scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -30px) scale(0.9); }
+}
+
+.ledger-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+}
+.ledger-row .reason { flex: 1; font-weight: 600; font-size: 13px; }
+.ledger-row .delta { font-weight: 800; font-variant-numeric: tabular-nums; }
+.ledger-row .delta.pos { color: var(--green); }
+.ledger-row .delta.neg { color: var(--red); }
+.ledger-row .time { font-size: 11px; color: var(--text-faint); }
+
+@media (max-width: 700px) {
+  .mobile-wallet-bar { display: flex; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .currency-icon, .currency-gain { animation: none; }
 }
 

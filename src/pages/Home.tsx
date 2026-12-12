@@ -3,13 +3,16 @@ import type { Profile, Page } from '../App';
 import { getLevelInfo, getRank, BOSSES } from '../levels';
 import { fetchDailyMissions, fetchUserAchievements, type DailyMission } from '../lib/data';
 import { ACHIEVEMENTS } from '../achievements';
+import { CurrencyIcon } from '../components/CurrencyIcon';
+import type { Wallet } from '../lib/wallet';
 
 interface Props {
   profile: Profile;
   onNavigate: (p: Page) => void;
+  wallet: Wallet | null;
 }
 
-export function Home({ profile, onNavigate }: Props) {
+export function Home({ profile, onNavigate, wallet }: Props) {
   const info = getLevelInfo(profile.xp);
   const rank = getRank(info.level);
   const [missions, setMissions] = useState<DailyMission[]>([]);
@@ -46,6 +49,10 @@ export function Home({ profile, onNavigate }: Props) {
         <div className="card stat">
           <div className="stat-row"><span className="label">Boss g'alabalari</span><span className="icon">🏆</span></div>
           <div className="value">{bossWins}</div>
+        </div>
+        <div className="card stat">
+          <div className="stat-row"><span className="label">YADRO</span><CurrencyIcon size={20} /></div>
+          <div className="value" style={{ color: 'var(--orange-soft)' }}>{wallet?.balance ?? 0}</div>
         </div>
       </div>
 
