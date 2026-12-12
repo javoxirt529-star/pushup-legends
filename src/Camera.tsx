@@ -1,0 +1,396 @@
+import { useEffect, useRef, useState } from 'react';
+import { PoseLandmarker, FilesetResolver, type NormalizedLandmark } from '@mediapipe/tasks-vision';
+
+const MIN_VIS = 0.3;
+const DOWN_ANGLE = 100;
+const UP_ANGLE = 150;
+const STRAIGHT_ANGLE = 150;
+const MAX_BODY_TILT = 35;
+const MIN_SHOULDER_DROP = 0.04;
+const MIN_REP_MS = 600;
+const FRAME_GAP_MS = 66;
+const SMOOTH_FRAMES = 4;
+
+const LS = 11;
+const RS = 12;
+const LE = 13;
+const RE = 14;
+const LW = 15;
+const RW = 16;
+const LH = 23;
+const RH = 24;
+const LK = 25;
+const RK = 26;
+const LA = 27;
+const RA = 28;
+
+const SKELETON: [number, number][] = [
+  [LS, RS], [LS, LE], [LE, LW], [RS, RE], [RE, RW],
+  [LS, LH], [RS, RH], [LH, RH], [LH, LK], [LK, LA],
+  [RH, RK], [RK, RA]
+];
+
+interface CameraProps {
+  onPushup?: () => void;
+}
+
+export function Camera({ onPushup }: CameraProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const landmarkerRef = useRef<PoseLandmarker | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const rafRef = useRef<number>(0);
+  const lastDetectRef = useRef<number>(0);
+
+  const phaseRef = useRef<'up' | 'down'>('up');
+  const upShoulderYRef = useRef<number | null>(null);
+  const lastRepRef = useRef<number>(0);
+  const angleBufRef = useRef<number[]>([]);
+  const usingLeftRef = useRef<boolean>(true);
+
+  const onPushupRef = useRef(onPushup);
+  useEffect(() => {
+    onPushupRef.current = onPushup;
+  }, [onPushup]);
+
+  const [facing, setFacing] = useState<'user' | 'environment'>('user');
+  const [status, setStatus] = useState<string>('Kamera ishga tushirilmoqda...');
+  const [error, setError] = useState<string>('');
+  const [repCount, setRepCount] = useState<number>(0);
+  const [soundOn, setSoundOn] = useState<boolean>(true);
+  const soundOnRef = useRef(soundOn);
+  useEffect(() => {
+    soundOnRef.current = soundOn;
+  }, [soundOn]);
+
+  const facingRef = useRef(facing);
+  useEffect(() => {
+    facingRef.current = facing;
+  }, [facing]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function initLandmarker() {
+      try {
+        const vision = await FilesetResolver.forVisionTasks('/mediapipe/wasm');
+        if (cancelled) return;
+        const lm = await PoseLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: '/mediapipe/pose_landmarker_full.task',
+            delegate: 'CPU'
+          },
+          runningMode: 'VIDEO',
+          numPoses: 1
+        });
+        if (cancelled) {
+          lm.close();
+          return;
+        }
+        landmarkerRef.current = lm;
+      } catch {
+        if (!cancelled) {
+          setError('MediaPipe fayllari topilmadi. public/mediapipe papkasini tekshiring (Phase 8).');
+        }
+      }
+    }
+    initLandmarker();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    async function startCamera() {
+      setError('');
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        if (typeof window !== 'undefined' && window.isSecureContext === false) {
+          setError('Kamera faqat HTTPS yoki localhost da ishlaydi. Sayt xavfsiz ulanishda emas.');
+        } else {
+          setError('Brauzer kameralarni qo\'llab-quvvatlamaydi.');
+        }
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: facingRef.current,
+            width: { ideal: 640 },
+            height: { ideal: 480 }
+          },
+          audio: false
+        });
+        if (!active) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+        const video = videoRef.current;
+        if (video) {
+          video.srcObject = stream;
+          await video.play().catch(() => {});
+          setStatus('Push-up holatiga tushing');
+        }
+      } catch (e) {
+        const err = e as DOMException;
+        if (err.name === 'NotAllowedError') {
+          setError('Kamera ruxsati berilmadi. Brauzer sozlamalarida ruxsat bering.');
+        } else if (err.name === 'NotFoundError') {
+          setError('Kamera topilmadi. Qurilmangizda kamera borligini tekshiring.');
+        } else if (err.name === 'NotReadableError') {
+          setError('Kamera boshqa dastur tomonidan band. Uni yoping va qayta urinib ko\'ring.');
+        } else {
+          setError('Kamera xatosi: ' + (err.message || err.name));
+        }
+      }
+    }
+    startCamera();
+    return () => {
+      active = false;
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+    };
+  }, [facing]);
+
+  useEffect(() => {
+    const loop = () => {
+      rafRef.current = requestAnimationFrame(loop);
+      const video = videoRef.current;
+      const lm = landmarkerRef.current;
+      const canvas = canvasRef.current;
+      if (!video || !lm || !canvas) return;
+      if (video.readyState < 2) return;
+      const now = performance.now();
+      if (now - lastDetectRef.current < FRAME_GAP_MS) return;
+      lastDetectRef.current = now;
+
+      let result;
+      try {
+        result = lm.detectForVideo(video, now);
+      } catch {
+        return;
+      }
+      const pose = result?.landmarks?.[0];
+      drawSkeleton(canvas, video, pose);
+      if (pose) {
+        processPose(pose, now);
+      }
+    };
+    rafRef.current = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      try {
+        landmarkerRef.current?.close();
+      } catch {
+        // ignore
+      }
+      landmarkerRef.current = null;
+    };
+  }, []);
+
+  function angleAt(a: NormalizedLandmark, b: NormalizedLandmark, c: NormalizedLandmark): number {
+    const abx = a.x - b.x;
+    const aby = a.y - b.y;
+    const cbx = c.x - b.x;
+    const cby = c.y - b.y;
+    const dot = abx * cbx + aby * cby;
+    const mag = Math.hypot(abx, aby) * Math.hypot(cbx, cby);
+    if (mag < 1e-6) return 0;
+    return Math.acos(Math.min(1, Math.max(-1, dot / mag))) * (180 / Math.PI);
+  }
+
+  function vis(lm: NormalizedLandmark[] | undefined, idx: number): number {
+    return lm?.[idx]?.visibility ?? 0;
+  }
+
+  function bodyTilt(shoulder: NormalizedLandmark, hip: NormalizedLandmark): number {
+    const dx = hip.x - shoulder.x;
+    const dy = hip.y - shoulder.y;
+    return Math.atan2(Math.abs(dy), Math.abs(dx)) * (180 / Math.PI);
+  }
+
+  function processPose(pose: NormalizedLandmark[], now: number) {
+    const leftVis = (vis(pose, LS) + vis(pose, LE) + vis(pose, LW)) / 3;
+    const rightVis = (vis(pose, RS) + vis(pose, RE) + vis(pose, RW)) / 3;
+    if (leftVis < MIN_VIS && rightVis < MIN_VIS) {
+      setStatus('Qo\'llar ko\'rinmayapti');
+      return;
+    }
+    const useLeft = leftVis >= rightVis;
+    usingLeftRef.current = useLeft;
+    const sh = pose[useLeft ? LS : RS];
+    const el = pose[useLeft ? LE : RE];
+    const wr = pose[useLeft ? LW : RW];
+    if (!sh || !el || !wr) return;
+    if ((sh.visibility ?? 0) < MIN_VIS || (el.visibility ?? 0) < MIN_VIS) {
+      setStatus('Qo\'llar aniq ko\'rinmayapti');
+      return;
+    }
+
+    const hipL = pose[LH];
+    const hipR = pose[RH];
+    const hip = ((hipL?.visibility ?? 0) >= (hipR?.visibility ?? 0) ? hipL : hipR);
+    if (!hip || (hip.visibility ?? 0) < MIN_VIS) {
+      setStatus('Bel ko\'rinmayapti');
+      return;
+    }
+    const ankle = pose[useLeft ? LA : RA];
+    const knee = pose[useLeft ? LK : RK];
+
+    const raw = angleAt(sh, el, wr);
+    const buf = angleBufRef.current;
+    buf.push(raw);
+    if (buf.length > SMOOTH_FRAMES) buf.shift();
+    const angle = buf.reduce((s, v) => s + v, 0) / buf.length;
+
+    const tilt = bodyTilt(sh, hip);
+    if (tilt >= MAX_BODY_TILT) {
+      phaseRef.current = 'up';
+      upShoulderYRef.current = null;
+      angleBufRef.current = [];
+      setStatus('Push-up holatiga tushing');
+      return;
+    }
+
+    let straight = true;
+    if (ankle && knee && (ankle.visibility ?? 0) >= MIN_VIS) {
+      const straightAngle = angleAt(sh, hip, ankle);
+      if (straightAngle < STRAIGHT_ANGLE) straight = false;
+    }
+
+    const shoulderY = sh.y;
+
+    if (phaseRef.current === 'up' && angle < DOWN_ANGLE) {
+      const upY = upShoulderYRef.current;
+      if (upY === null) {
+        upShoulderYRef.current = shoulderY;
+      }
+      const drop = shoulderY - (upShoulderYRef.current ?? shoulderY);
+      if (drop >= MIN_SHOULDER_DROP) {
+        phaseRef.current = 'down';
+        setStatus('Yuqoriga ko\'tariling');
+      } else {
+        setStatus('To\'liq tushing');
+      }
+      return;
+    }
+
+    if (phaseRef.current === 'down' && angle > UP_ANGLE) {
+      const sinceRep = now - lastRepRef.current;
+      if (!straight) {
+        setStatus('Tana to\'g\'ri bo\'lsin');
+        return;
+      }
+      if (sinceRep < MIN_REP_MS) {
+        setStatus('Juda tez - biroz sekinroq');
+        phaseRef.current = 'up';
+        upShoulderYRef.current = shoulderY;
+        return;
+      }
+      phaseRef.current = 'up';
+      upShoulderYRef.current = shoulderY;
+      lastRepRef.current = now;
+      setRepCount((c) => c + 1);
+      setStatus('To\'g\'ri! +1');
+      playBeep();
+      try {
+        navigator.vibrate?.(60);
+      } catch {
+        // ignore
+      }
+      onPushupRef.current?.();
+    }
+  }
+
+  function drawSkeleton(canvas: HTMLCanvasElement, video: HTMLVideoElement, pose: NormalizedLandmark[] | undefined) {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const w = video.videoWidth || 640;
+    const h = video.videoHeight || 480;
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    ctx.clearRect(0, 0, w, h);
+    if (!pose) return;
+    ctx.strokeStyle = 'rgba(255, 138, 43, 0.9)';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.shadowColor = 'rgba(255, 138, 43, 0.7)';
+    ctx.shadowBlur = 8;
+    for (const [a, b] of SKELETON) {
+      const la = pose[a];
+      const lb = pose[b];
+      if (!la || !lb) continue;
+      if ((la.visibility ?? 0) < MIN_VIS || (lb.visibility ?? 0) < MIN_VIS) continue;
+      ctx.beginPath();
+      ctx.moveTo(la.x * w, la.y * h);
+      ctx.lineTo(lb.x * w, lb.y * h);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(255, 180, 107, 0.95)';
+    ctx.shadowBlur = 10;
+    for (const idx of [LS, RS, LE, RE, LW, RW, LH, RH]) {
+      const p = pose[idx];
+      if (!p || (p.visibility ?? 0) < MIN_VIS) continue;
+      ctx.beginPath();
+      ctx.arc(p.x * w, p.y * h, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function playBeep() {
+    if (!soundOnRef.current) return;
+    try {
+      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AC();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = 880;
+      osc.type = 'sine';
+      gain.gain.setValueAtTime(0.18, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.2);
+      setTimeout(() => ctx.close(), 300);
+    } catch {
+      // ignore
+    }
+  }
+
+  function toggleCamera() {
+    setFacing((f) => (f === 'user' ? 'environment' : 'user'));
+  }
+
+  return (
+    <div className="col">
+      <div className="camera-panel">
+        <video ref={videoRef} playsInline muted autoPlay />
+        <canvas ref={canvasRef} className="camera-overlay" />
+        <div className="framing-guide" />
+        {error ? (
+          <div className="cam-status" style={{ color: '#fca5a5' }}>{error}</div>
+        ) : (
+          <div className="cam-status">{status}</div>
+        )}
+        <button className="btn btn-ghost btn-sm cam-toggle" onClick={toggleCamera}>
+          {facing === 'user' ? '🔄 Orqa' : '🔄 Old'}
+        </button>
+      </div>
+      <div className="row between center">
+        <div className="counter-big pop" key={repCount}>{repCount}</div>
+        <button
+          className="btn btn-ghost btn-sm"
+          onClick={() => setSoundOn((s) => !s)}
+        >
+          {soundOn ? '🔊 Ovoz yoq' : '🔇 Ovoz o\'chiq'}
+        </button>
+      </div>
+      <div className="hint text-center">Butun tana kadrga sig\'sin. Yon tomondan turing.</div>
+    </div>
+  );
+}

@@ -1,0 +1,22 @@
+project_id = "pushup-legends"
+
+[functions.username-login]
+verify_jwt = false
+
+[functions.admin-list-users]
+verify_jwt = true
+
+[functions.admin-update-user]
+verify_jwt = true
+
+[functions.admin-ban]
+verify_jwt = true
+
+[functions.admin-delete-user]
+verify_jwt = true
+
+[functions.admin-reset-progress]
+verify_jwt = true
+
+[functions.admin-dashboard]
+verify_jwt = true
