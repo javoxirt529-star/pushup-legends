@@ -109,3 +109,48 @@ export async function adminResetProgress(id: string): Promise<void> {
   const { ok, data } = await callFn('admin-reset-progress', 'POST', { id });
   if (!ok) throw new Error((data.error as string) || 'Reset amalga oshmadi');
 }
+
+// ---------- SQL RPC admin functions (phase 12) ----------
+
+export async function adminAdjustCurrency(
+  userId: string,
+  mode: 'add' | 'subtract' | 'set',
+  amount: number,
+  note: string
+): Promise<number> {
+  const { data, error } = await supabase.rpc('admin_adjust_currency', {
+    p_user_id: userId,
+    p_mode: mode,
+    p_amount: amount,
+    p_note: note
+  });
+  if (error) throw new Error((error.message || '').includes('not_admin') ? 'Admin emas' : 'Amalga oshmadi');
+  const d = data as { ok: boolean; balance: number };
+  return d.balance;
+}
+
+export async function adminGrantItem(userId: string, itemId: number): Promise<void> {
+  const { error } = await supabase.rpc('admin_grant_item', { p_user_id: userId, p_item_id: itemId });
+  if (error) throw new Error((error.message || '').includes('not_admin') ? 'Admin emas' : 'Berish amalga oshmadi');
+}
+
+export async function adminRevokeItem(userId: string, itemId: number): Promise<void> {
+  const { error } = await supabase.rpc('admin_revoke_item', { p_user_id: userId, p_item_id: itemId });
+  if (error) throw new Error((error.message || '').includes('not_admin') ? 'Admin emas' : 'Olib tashlash amalga oshmadi');
+}
+
+export interface AdminLogEntry {
+  id: number;
+  admin_id: string;
+  action: string;
+  target_user_id: string | null;
+  target_item_id: number | null;
+  details: string | null;
+  created_at: string;
+}
+
+export async function fetchAdminLog(): Promise<AdminLogEntry[]> {
+  const { data, error } = await supabase.rpc('get_admin_log');
+  if (error) return [];
+  return (data as AdminLogEntry[]) ?? [];
+}

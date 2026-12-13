@@ -7,8 +7,15 @@
 - Project Settings → API dan `Project URL` va `anon public` key ni oling
 
 ### 1.2 Schema ni qo'llash
-- Supabase Dashboard → **SQL Editor** → `supabase/schema.sql` ni to'liq paste → **Run**
-- Keyin `supabase/phase6_migration.sql` ni paste → **Run**
+Supabase Dashboard → **SQL Editor** da quyidagi fayllarni KETMA-KETLIKDA ishga tushiring (har birini to'liq paste → Run):
+1. `supabase/schema.sql` — asosiy schema (jadvallar, RLS, funksiyalar)
+2. `supabase/phase6_migration.sql` — duel get_duel_state, policy fix
+3. `supabase/phase9_migration.sql` — 30 boss, boss_sessions, taymer
+4. `supabase/phase10_migration.sql` — duel vaqt limiti, YADRO valyutasi, hamyon
+5. `supabase/phase11_migration.sql` — do'kon, inventar, 10 skin
+6. `supabase/phase12_migration.sql` — admin currency/item RPC, VIP bypass
+
+Barchasi idempotent (qayta ishga tushsa ham xato bermaydi).
 
 ### 1.3 Edge Functionlarni deploy qilish
 ```powershell

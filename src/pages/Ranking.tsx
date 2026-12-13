@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Profile } from '../App';
 import { supabase } from '../lib/supabase';
+import { EmptyState } from '../components/EmptyState';
 
 interface Props {
   profile: Profile;
@@ -40,11 +41,22 @@ export function Ranking({ profile }: Props) {
       </div>
 
       <div className="card">
-        {loading && <div className="text-dim small text-center" style={{ padding: 20 }}>Yuklanmoqda...</div>}
-        {!loading && rows.length === 0 && (
-          <div className="text-dim small text-center" style={{ padding: 20 }}>Hozircha ma'lumot yo'q.</div>
+        {loading && (
+          <div className="col">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="lb-row">
+                <div className="skeleton" style={{ width: 28, height: 18, borderRadius: 4 }} />
+                <div className="skeleton" style={{ width: '40%', height: 16, borderRadius: 4 }} />
+                <div className="skeleton" style={{ width: 50, height: 16, borderRadius: 4, marginLeft: 'auto' }} />
+                <div className="skeleton" style={{ width: 40, height: 14, borderRadius: 4 }} />
+              </div>
+            ))}
+          </div>
         )}
-        {rows.map((r, i) => {
+        {!loading && rows.length === 0 && (
+          <EmptyState emoji="📊" title="Reyting bo'sh" sub="Hozircha ma'lumot yo'q. Push-up qiling va ro'yxatga kiring!" />
+        )}
+          {!loading && rows.map((r, i) => {
           const rankClass = i === 0 ? 'top1' : i === 1 ? 'top2' : i === 2 ? 'top3' : '';
           const me = r.username === profile.username;
           return (

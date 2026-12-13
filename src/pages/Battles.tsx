@@ -107,6 +107,7 @@ function Arena({ boss, profile, refresh, onCurrencyGain, onBack }: ArenaProps) {
   const [timeLimit, setTimeLimit] = useState(boss.timeLimit);
   const [timeLeft, setTimeLeft] = useState(boss.timeLimit);
   const refreshingRef = useRef(false);
+  const [adminPushing, setAdminPushing] = useState(false);
 
   // init session (real battle only; practice skips timer)
   useEffect(() => {
@@ -211,6 +212,44 @@ function Arena({ boss, profile, refresh, onCurrencyGain, onBack }: ArenaProps) {
     }
   }
 
+  async function handleAdminPush(n: number) {
+    if (phase !== 'fighting') return;
+    setAdminPushing(true);
+    const sid = isPractice ? null : sessionId;
+    let lastRes: RepResult | null = null;
+    for (let i = 0; i < n; i++) {
+      try {
+        const res = await recordRep({ bossId: boss.id, sessionId: sid });
+        lastRes = res;
+        setSessionReps(res.session_reps);
+        if (res.boss_defeated) {
+          setPhase('won');
+          toast(`G'ALABA! ${boss.name} mag'lub etildi!`, 'success', '🏆');
+          toast(`+${res.boss_xp} XP`, 'success', '⚡');
+          break;
+        }
+        if (res.time_expired) {
+          setPhase('lost');
+          break;
+        }
+      } catch {
+        break;
+      }
+    }
+    if (lastRes?.currency && lastRes.currency > 0) {
+      onCurrencyGain(lastRes.currency);
+      toast(`+${lastRes.currency} YADRO`, 'success', '💎');
+    }
+    if (lastRes?.leveled_up) {
+      toast(`YANGI DARAJA! ${lastRes.old_level} → ${lastRes.level}`, 'levelup', '⭐');
+    }
+    setAdminPushing(false);
+    if (!refreshingRef.current) {
+      refreshingRef.current = true;
+      try { await refresh(); } finally { refreshingRef.current = false; }
+    }
+  }
+
   function retry() {
     setSessionReps(0);
     setPhase('loading');
@@ -309,6 +348,14 @@ function Arena({ boss, profile, refresh, onCurrencyGain, onBack }: ArenaProps) {
       <div className="card mt-18 text-center">
         <div className="text-dim small">Bu jangdagi push-up</div>
         <div className="counter-big">{sessionReps}</div>
+        {profile.is_admin && phase === 'fighting' && (
+          <div className="row center wrap mt-12" style={{ gap: 8 }}>
+            <span className="tiny text-dim">Admin:</span>
+            <button className="btn btn-ghost btn-sm" disabled={adminPushing} onClick={() => handleAdminPush(1)}>+1</button>
+            <button className="btn btn-ghost btn-sm" disabled={adminPushing} onClick={() => handleAdminPush(5)}>+5</button>
+            <button className="btn btn-ghost btn-sm" disabled={adminPushing} onClick={() => handleAdminPush(10)}>+10</button>
+          </div>
+        )}
       </div>
 
       {(phase === 'won' || phase === 'lost') && (

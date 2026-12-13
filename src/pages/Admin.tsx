@@ -8,10 +8,17 @@ import {
   adminBan,
   adminDeleteUser,
   adminResetProgress,
+  adminAdjustCurrency,
+  adminGrantItem,
+  adminRevokeItem,
+  fetchAdminLog,
   type AdminUser,
-  type DashboardStats
+  type DashboardStats,
+  type AdminLogEntry
 } from '../lib/admin';
+import { fetchShopCatalog, type ShopItem } from '../lib/shop';
 import { getLevelInfo } from '../levels';
+import { CurrencyIcon } from '../components/CurrencyIcon';
 
 interface Props {
   profile: Profile;
@@ -26,6 +33,8 @@ export function Admin({ profile }: Props) {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<AdminUser | null>(null);
+  const [logEntries, setLogEntries] = useState<AdminLogEntry[]>([]);
+  const [skins, setSkins] = useState<ShopItem[]>([]);
 
   async function loadStats() {
     try {
@@ -34,6 +43,11 @@ export function Admin({ profile }: Props) {
     } catch (e) {
       toast((e as Error).message, 'error');
     }
+  }
+
+  async function loadLog() {
+    const l = await fetchAdminLog();
+    setLogEntries(l);
   }
 
   async function loadUsers() {
@@ -51,6 +65,8 @@ export function Admin({ profile }: Props) {
 
   useEffect(() => {
     loadStats();
+    loadLog();
+    fetchShopCatalog().then((c) => setSkins(c.filter((s) => s.kind === 'skeleton_skin')));
   }, []);
 
   useEffect(() => {
@@ -68,7 +84,7 @@ export function Admin({ profile }: Props) {
   }, [page]);
 
   async function refreshAll() {
-    await Promise.all([loadStats(), loadUsers()]);
+    await Promise.all([loadStats(), loadUsers(), loadLog()]);
   }
 
   async function handleBan(u: AdminUser, banned: boolean) {
@@ -213,9 +229,24 @@ export function Admin({ profile }: Props) {
         </div>
       </div>
 
+      {logEntries.length > 0 && (
+        <div className="card mb-18">
+          <div className="card-title"><span>📜</span> Admin harakatlari (oxirgi 50)</div>
+          <div className="col">
+            {logEntries.slice(0, 15).map((l) => (
+              <div key={l.id} className="ledger-row">
+                <span className="reason">{l.action}{l.details ? ` · ${l.details}` : ''}</span>
+                <span className="time">{new Date(l.created_at).toLocaleString('uz')}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {selected && (
         <EditPanel
           user={selected}
+          skins={skins}
           onClose={() => setSelected(null)}
           onSaved={() => {
             setSelected(null);
@@ -229,17 +260,24 @@ export function Admin({ profile }: Props) {
 
 interface EditProps {
   user: AdminUser;
+  skins: ShopItem[];
   onClose: () => void;
   onSaved: () => void;
 }
 
-function EditPanel({ user, onClose, onSaved }: EditProps) {
+function EditPanel({ user, skins, onClose, onSaved }: EditProps) {
   const toast = useToast();
   const [fullName, setFullName] = useState(user.full_name);
   const [username, setUsername] = useState(user.username);
   const [xp, setXp] = useState(user.xp);
   const [pushups, setPushups] = useState(user.pushups);
   const [saving, setSaving] = useState(false);
+  const [yadroAmount, setYadroAmount] = useState<number>(50);
+  const [yadroMode, setYadroMode] = useState<'add' | 'subtract' | 'set'>('add');
+  const [yadroNote, setYadroNote] = useState<string>('');
+  const [yadroBusy, setYadroBusy] = useState(false);
+  const [grantSkin, setGrantSkin] = useState<number>(skins[1]?.id ?? 2);
+  const [itemBusy, setItemBusy] = useState(false);
 
   async function handleSave() {
     setSaving(true);
@@ -262,9 +300,49 @@ function EditPanel({ user, onClose, onSaved }: EditProps) {
     }
   }
 
+  async function handleYadro() {
+    if (yadroAmount < 0) { toast('Manfiy bo\'lmasin', 'error'); return; }
+    setYadroBusy(true);
+    try {
+      const balance = await adminAdjustCurrency(user.id, yadroMode, Math.floor(yadroAmount), yadroNote);
+      toast(`YADRO ${yadroMode === 'set' ? 'o\'rnatildi' : yadroMode === 'add' ? 'qo\'shildi' : 'ayirildi'}. Balans: ${balance}`, 'success', '💎');
+      setYadroNote('');
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setYadroBusy(false);
+    }
+  }
+
+  async function handleGrant() {
+    setItemBusy(true);
+    try {
+      await adminGrantItem(user.id, grantSkin);
+      const sk = skins.find((s) => s.id === grantSkin);
+      toast(`${sk?.name ?? 'Skin'} berildi`, 'success', '🎁');
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setItemBusy(false);
+    }
+  }
+
+  async function handleRevoke() {
+    setItemBusy(true);
+    try {
+      await adminRevokeItem(user.id, grantSkin);
+      const sk = skins.find((s) => s.id === grantSkin);
+      toast(`${sk?.name ?? 'Skin'} olib tashlandi`, 'success', '🗑️');
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setItemBusy(false);
+    }
+  }
+
   return (
-    <div className="setup-wrap" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 90, placeItems: 'center', padding: 20 }}>
-      <div className="card" style={{ maxWidth: 460, width: '100%' }}>
+    <div className="setup-wrap" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 90, placeItems: 'center', padding: 20, overflow: 'auto' }}>
+      <div className="card" style={{ maxWidth: 480, width: '100%' }}>
         <div className="row between center mb-18">
           <div className="card-title" style={{ marginBottom: 0 }}>✏️ @{user.username}</div>
           <button className="btn btn-ghost btn-sm" onClick={onClose}>✕</button>
@@ -277,17 +355,59 @@ function EditPanel({ user, onClose, onSaved }: EditProps) {
           <label>Username</label>
           <input className="input" value={username} onChange={(e) => setUsername(e.target.value.toLowerCase())} maxLength={16} />
         </div>
-        <div className="field">
-          <label>XP</label>
-          <input className="input" type="number" value={xp} onChange={(e) => setXp(Number(e.target.value))} />
-          <div className="hint">Daraja: {getLevelInfo(Math.max(0, Math.floor(xp))).level}</div>
-        </div>
-        <div className="field">
-          <label>Push-up</label>
-          <input className="input" type="number" value={pushups} onChange={(e) => setPushups(Number(e.target.value))} />
+        <div className="grid grid-2">
+          <div className="field">
+            <label>XP</label>
+            <input className="input" type="number" value={xp} onChange={(e) => setXp(Number(e.target.value))} />
+            <div className="hint">Daraja: {getLevelInfo(Math.max(0, Math.floor(xp))).level}</div>
+          </div>
+          <div className="field">
+            <label>Push-up</label>
+            <input className="input" type="number" value={pushups} onChange={(e) => setPushups(Number(e.target.value))} />
+          </div>
         </div>
         <button className="btn btn-primary btn-block" disabled={saving} onClick={handleSave}>
           {saving ? 'Saqlanmoqda...' : 'Saqlash'}
+        </button>
+
+        <div className="section-label">YADRO balansi</div>
+        <div className="field">
+          <label>Miqdor</label>
+          <input className="input" type="number" min={0} value={yadroAmount} onChange={(e) => setYadroAmount(Number(e.target.value))} />
+        </div>
+        <div className="row wrap mb-12">
+          {(['add', 'subtract', 'set'] as const).map((m) => (
+            <button
+              key={m}
+              className={`btn btn-sm ${yadroMode === m ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => setYadroMode(m)}
+            >
+              {m === 'add' ? '+ Qo\'shish' : m === 'subtract' ? '- Ayirish' : '= O\'rnatish'}
+            </button>
+          ))}
+        </div>
+        <div className="field">
+          <input className="input" value={yadroNote} onChange={(e) => setYadroNote(e.target.value)} placeholder="Izoh (ixtiyoriy)" maxLength={100} />
+        </div>
+        <button className="btn btn-ghost btn-block" disabled={yadroBusy} onClick={handleYadro}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            {yadroBusy ? '...' : <>{yadroAmount} <CurrencyIcon size={16} /> berish</>}
+          </span>
+        </button>
+
+        <div className="section-label">Skin berish</div>
+        <div className="field">
+          <select className="input" value={grantSkin} onChange={(e) => setGrantSkin(Number(e.target.value))}>
+            {skins.map((s) => (
+              <option key={s.id} value={s.id}>{s.name} ({s.rarity})</option>
+            ))}
+          </select>
+        </div>
+        <button className="btn btn-ghost btn-block" disabled={itemBusy} onClick={handleGrant}>
+          {itemBusy ? '...' : '🎁 Skin berish'}
+        </button>
+        <button className="btn btn-danger btn-block btn-sm mt-12" disabled={itemBusy} onClick={handleRevoke}>
+          {itemBusy ? '...' : '🗑 Skin olib tashlash'}
         </button>
       </div>
     </div>
