@@ -56,7 +56,7 @@ export function Ranking({ profile }: Props) {
         {!loading && rows.length === 0 && (
           <EmptyState emoji="📊" title="Reyting bo'sh" sub="Hozircha ma'lumot yo'q. Push-up qiling va ro'yxatga kiring!" />
         )}
-          {!loading && rows.map((r, i) => {
+        {rows.map((r, i) => {
           const rankClass = i === 0 ? 'top1' : i === 1 ? 'top2' : i === 2 ? 'top3' : '';
           const me = r.username === profile.username;
           return (

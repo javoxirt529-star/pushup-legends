@@ -7,6 +7,7 @@ import { ACHIEVEMENTS } from '../achievements';
 import { useToast } from '../components/Toast';
 import { CurrencyIcon } from '../components/CurrencyIcon';
 import { fetchLedger, REASON_LABELS, type Wallet, type LedgerEntry } from '../lib/wallet';
+import { deleteOwnAccount } from '../lib/account';
 
 interface Props {
   profile: Profile;
@@ -24,6 +25,9 @@ export function Profile({ profile, refresh, onLogout, wallet }: Props) {
   const [saving, setSaving] = useState(false);
   const [achIds, setAchIds] = useState<string[]>([]);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
+  const [deleteStep, setDeleteStep] = useState(1);
+  const [deleteConfirm, setDeleteConfirm] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     fetchUserAchievements().then(setAchIds);
@@ -45,6 +49,19 @@ export function Profile({ profile, refresh, onLogout, wallet }: Props) {
     }
     toast('Profil yangilandi!', 'success');
     await refresh();
+  }
+
+  async function handleDeleteAccount() {
+    setDeleting(true);
+    try {
+      await deleteOwnAccount(deleteConfirm);
+      toast('Hisob o\'chirildi', 'success');
+      onLogout();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setDeleting(false);
+    }
   }
 
   return (
@@ -130,6 +147,44 @@ export function Profile({ profile, refresh, onLogout, wallet }: Props) {
       </div>
 
       <button className="btn btn-danger btn-block" onClick={onLogout}>Chiqish</button>
+
+      <div className="card mt-18" style={{ borderColor: 'rgba(239,68,68,0.25)' }}>
+        <div className="card-title" style={{ color: 'var(--red)' }}><span>⚠️</span> Hisobni o'chirish</div>
+        <div className="text-dim small mb-12">
+          Bu amal qaytarib bo'lmaydi. Barcha ma'lumotingiz (XP, YADRO, skinlar, tarix) o'chiriladi.
+          Tasdiqlash uchun username ni kiriting.
+        </div>
+        {deleteStep === 1 ? (
+          <button className="btn btn-danger btn-block btn-sm" onClick={() => setDeleteStep(2)}>
+            HISOBNI O'CHIRISHNI BOSHLASH
+          </button>
+        ) : (
+          <>
+            <div className="field">
+              <label>Username ni yozing: <b className="text-orange">@{profile.username}</b></label>
+              <input
+                className="input"
+                value={deleteConfirm}
+                onChange={(e) => setDeleteConfirm(e.target.value.toLowerCase())}
+                placeholder={profile.username}
+                maxLength={16}
+              />
+            </div>
+            <div className="row">
+              <button className="btn btn-ghost flex-1" disabled={deleting} onClick={() => { setDeleteStep(1); setDeleteConfirm(''); }}>
+                Bekor qilish
+              </button>
+              <button
+                className="btn btn-danger flex-1"
+                disabled={deleting || deleteConfirm !== profile.username}
+                onClick={handleDeleteAccount}
+              >
+                {deleting ? "O'chirilmoqda..." : "O'CHIRISH"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }
